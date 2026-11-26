@@ -71,10 +71,11 @@
   text-align: center;
 }
 
-/* Familiar Photo Booth traffic lights, decorative on this screen. */
+/* Consistent decorative traffic lights on non-camera window title bars.
+   The red camera title-bar control remains interactive in camera.css. */
 .layout-picker-header::before,
-.site-shell:not(.booth-capture-page) .studio-card::after,
-.site-shell:not(.booth-capture-page) .preview-card::after {
+.site-shell:not(.booth-capture-page) > .mx-auto::after,
+.restart-confirmation::after {
   content: '';
   position: absolute;
   z-index: 2;
@@ -127,10 +128,14 @@
 }
 
 .layout-picker-card:hover:not(:disabled) {
-  border-color: #aaaaaf;
-  background: #f2f2f4;
+  border-color: #9b9ba3;
+  background: #f1f1f3;
   transform: none;
   box-shadow: none;
+}
+
+.layout-picker-card:active:not(:disabled) {
+  background: #ebebee;
 }
 
 .layout-picker-illustration {
@@ -147,23 +152,31 @@
   max-width: 100%;
   flex: none;
   overflow: hidden;
-  background: #e9e9e9;
-  border: 1px solid #c4c4c5;
+  background: #ececee;
+  border: 1px solid #bfc0c5;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
+}
+
+/* Distinct 1px edges make every photo slot readable, including all four
+   frames in the narrow 4-cut illustration. Geometry stays unchanged. */
+.layout-picker-photo {
+  display: block;
+  border: 1px solid #f7f7f8;
+  background: #aeb0b7;
   box-shadow: none;
 }
 
-.layout-picker-photo {
-  display: block;
-  border: 0;
-  background: #b6b6bb;
-  box-shadow: none;
+.layout-picker-card:hover:not(:disabled) .layout-picker-paper,
+.layout-picker-card:focus-visible .layout-picker-paper {
+  border-color: #92949d;
 }
 
 .layout-picker-card-title {
   margin-top: auto;
-  color: #27272b;
-  font-size: 13px;
-  font-weight: 600;
+  color: #252529;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.35;
 }
 
 /* ===== Shared layout for actual strip output ===== */
@@ -210,14 +223,26 @@
 
 /* ===== Design stage: one Photo Booth workspace ===== */
 
+/* Center the entire window, like Choose Layout and the camera.
+   On shorter viewports, safe center starts at the top and permits scrolling. */
+.site-shell:not(.booth-capture-page):has(> .mx-auto) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  min-height: 100dvh;
+  padding: clamp(16px, 3dvh, 30px) 12px;
+}
+
 /* The design stage already has a shared page wrapper in Photobooth.tsx.
-   Turn that wrapper into the window instead of drawing two window shells. */
+   Keep the Photos, preview, and options inside one window. */
 .site-shell:not(.booth-capture-page) > .mx-auto {
   position: relative;
   isolation: isolate;
-  width: min(calc(100% - 24px), 1160px);
-  max-width: 1160px;
-  margin: clamp(18px, 5dvh, 48px) auto;
+  flex: 0 0 auto;
+  width: min(100%, 1220px);
+  max-width: 1220px;
+  margin: 0;
   padding: 34px 0 0;
   overflow: hidden;
   border: 1px solid #d0d0d4;
@@ -246,26 +271,11 @@
   pointer-events: none;
 }
 
-/* Decorative macOS-style lights, matching the camera and layout picker. */
-.site-shell:not(.booth-capture-page) > .mx-auto::after {
-  content: '';
-  position: absolute;
-  z-index: 3;
-  top: 11px;
-  left: 12px;
-  width: 54px;
-  height: 12px;
-  background:
-    radial-gradient(circle, #ff6058 0 5px, transparent 5.5px) 0 0 / 12px 12px no-repeat,
-    radial-gradient(circle, #ffbd2e 0 5px, transparent 5.5px) 20px 0 / 12px 12px no-repeat,
-    radial-gradient(circle, #28c840 0 5px, transparent 5.5px) 40px 0 / 12px 12px no-repeat;
-  pointer-events: none;
-}
-
-/* Two work areas within one window — no individual title bars or cards. */
+/* Give the strip preview and customization a little more space than
+   the photo review, while retaining the single-window composition. */
 .site-shell:not(.booth-capture-page) > .mx-auto > .grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  grid-template-columns: minmax(0, .92fr) minmax(0, 1.3fr);
   align-items: stretch;
   gap: 0;
 }
@@ -292,13 +302,16 @@
 }
 
 .site-shell:not(.booth-capture-page) .studio-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   border-right: 1px solid #dfdfe2;
 }
 
 /* Inside the right-hand area: strip preview next to customization controls. */
 .site-shell:not(.booth-capture-page) .preview-card {
   display: grid;
-  grid-template-columns: minmax(145px, .8fr) minmax(230px, 1.2fr);
+  grid-template-columns: minmax(205px, .9fr) minmax(300px, 1.4fr);
   align-items: stretch;
 }
 
@@ -306,7 +319,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
-  padding: 20px;
+  padding: 20px 20px 14px;
 }
 
 .site-shell:not(.booth-capture-page) .review-photo {
@@ -334,28 +347,32 @@
   padding: 4px 7px;
   border: 0;
   border-radius: 4px;
-  background: rgb(255 255 255 / 90%);
-  color: #28282b;
-  font-size: 10px;
+  background: rgb(255 255 255 / 94%);
+  color: #26262b;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .site-shell:not(.booth-capture-page) .review-photo button {
   position: absolute;
   right: 8px;
   bottom: 8px;
-  min-height: 30px;
-  padding: 6px 11px;
-  border: 1px solid #bcbcc0;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 1px solid #babac1;
   border-radius: 5px;
-  background: #eeeeef;
-  color: #303035;
-  font-size: 11px;
+  background: rgb(255 255 255 / 96%);
+  color: #25252b;
+  font-size: 12px;
   font-weight: 600;
-  box-shadow: none;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 7%);
 }
 
 .site-shell:not(.booth-capture-page) .review-photo button:hover:not(:disabled) {
+  border-color: #85858e;
   background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 11%);
 }
 
 .site-shell:not(.booth-capture-page) .review-bottom {
@@ -367,24 +384,28 @@
 
 /* Base design-stage button — silver, compact, flat. */
 .site-shell:not(.booth-capture-page) .button {
-  min-height: 36px;
-  padding: 8px 14px;
-  border: 1px solid #aaaab0;
+  min-height: 38px;
+  padding: 9px 14px;
+  border: 1px solid #b7b7be;
   border-radius: 6px;
-  background: #e8e8ea;
-  color: #29292c;
-  font-size: 12px;
+  background: #eeeef0;
+  color: #29292f;
+  font-size: 13px;
   font-weight: 600;
   box-shadow: none;
   transform: none;
 }
 
 .site-shell:not(.booth-capture-page) .button:hover:not(:disabled) {
-  border-color: #d4d4d7;
+  border-color: #96969f;
   background: #fff;
-  color: #1f1f20;
+  color: #1f1f24;
   box-shadow: none;
   transform: none;
+}
+
+.site-shell:not(.booth-capture-page) .button:active:not(:disabled) {
+  background: #e4e4e8;
 }
 
 /* ===== Strip preview and customization ===== */
@@ -393,7 +414,7 @@
   display: grid;
   place-items: center;
   min-height: 0;
-  padding: 22px 12px;
+  padding: 20px 16px;
   border-right: 1px solid #dedee2;
   border-bottom: 0;
   background: #f4f4f5;
@@ -401,10 +422,11 @@
 
 .site-shell:not(.booth-capture-page) .preview-stage .strip {
   position: relative;
-  width: min(100%, 150px);
+  width: min(100%, 172px);
   max-width: none;
   overflow: hidden;
-  box-shadow: none;
+  /* Delineates white strips from the pale gray preview background. */
+  box-shadow: 0 0 0 1px rgb(35 35 45 / 10%), 0 4px 12px rgb(35 35 45 / 7%);
 }
 
 .site-shell:not(.booth-capture-page) .customizer {
@@ -413,10 +435,11 @@
 
 .site-shell:not(.booth-capture-page) .field-label {
   display: block;
-  margin-bottom: 8px;
-  color: #444449;
-  font-size: 11px;
-  font-weight: 600;
+  margin-bottom: 9px;
+  color: #303038;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.3;
 }
 
 .site-shell:not(.booth-capture-page) .theme-options {
@@ -439,61 +462,79 @@
   border-radius: 6px;
   background: #fafafa;
   color: #4a4a50;
+  position: relative;
   box-shadow: none;
   transform: none;
 }
 
 .site-shell:not(.booth-capture-page) .theme-option:hover:not(:disabled) {
-  border-color: #a6a6ac;
-  background: #f1f1f3;
+  border-color: #9b9ba4;
+  background: #f2f2f4;
   box-shadow: none;
   transform: none;
 }
 
-.site-shell:not(.booth-capture-page) .theme-option-selected {
-  border-color: #ff535b;
-  background: #fff5f5;
-  color: #27272b;
+.site-shell:not(.booth-capture-page) .theme-option-selected,
+.site-shell:not(.booth-capture-page) .theme-option-selected:hover:not(:disabled) {
+  border-color: #d92d3b;
+  background: #fff6f7;
+  color: #242429;
+  box-shadow: inset 0 0 0 1px #d92d3b;
+}
+
+/* A small corner check reinforces selection without adding UI elements. */
+.site-shell:not(.booth-capture-page) .theme-option-selected::after {
+  content: '✓';
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  color: #bb2634;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
 }
 
 .site-shell:not(.booth-capture-page) .theme-option .theme-swatch {
   position: relative;
   display: block;
   flex: none;
-  width: 41px;
+  width: 44px;
   max-width: 100%;
   height: auto;
   padding: 0;
   overflow: hidden;
-  border: 1px solid rgb(0 0 0 / 12%);
+  border: 1px solid rgb(0 0 0 / 17%);
   border-radius: 2px;
-  box-shadow: none;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 7%);
 }
 
 .site-shell:not(.booth-capture-page) .theme-name {
-  font-size: 11px;
-  font-weight: 500;
+  color: #34343b;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
 }
 
 .site-shell:not(.booth-capture-page) .caption-input {
   display: block;
   width: 100%;
-  min-height: 42px;
+  min-height: 44px;
   padding: 10px 12px;
-  border: 1px solid #d2d2d6;
+  border: 1px solid #c3c3ca;
   border-radius: 6px;
   background: #ffffff;
   color: #252529;
-  font-size: 13px;
+  font-size: 14px;
   box-shadow: none;
 }
 
 .site-shell:not(.booth-capture-page) .caption-input::placeholder {
-  color: #929297;
+  color: #767680;
 }
 
 .site-shell:not(.booth-capture-page) .caption-input:focus {
-  border-color: #aaaab1;
+  border-color: #777781;
 }
 
 .site-shell:not(.booth-capture-page) .date-toggle {
@@ -502,8 +543,9 @@
   gap: 9px;
   min-height: 38px;
   margin: 12px 0;
-  color: #505057;
-  font-size: 12px;
+  color: #43434c;
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .site-shell:not(.booth-capture-page) .date-toggle input {
@@ -515,16 +557,23 @@
 .site-shell:not(.booth-capture-page) .button-download {
   display: flex;
   width: 100%;
-  min-height: 42px;
+  min-height: 46px;
   margin: 4px 0 0;
-  border-color: #e6434a;
-  background: #ff4d54;
+  border-color: #d92d3b;
+  background: #d92d3b;
   color: #fff;
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .site-shell:not(.booth-capture-page) .button-download:hover:not(:disabled) {
-  border-color: #e6434a;
-  background: #ef434a;
+  border-color: #c32735;
+  background: #c32735;
+  color: #fff;
+}
+
+.site-shell:not(.booth-capture-page) .button-download:active:not(:disabled) {
+  background: #ad2430;
   color: #fff;
 }
 
@@ -673,7 +722,7 @@
   outline-offset: 2px;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 950px) {
   .site-shell:not(.booth-capture-page) > .mx-auto > .grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -683,8 +732,15 @@
     border-bottom: 1px solid #dedee2;
   }
 
+  /* Keep review images from growing disproportionately on tablets. */
+  .site-shell:not(.booth-capture-page) .review-grid,
+  .site-shell:not(.booth-capture-page) .review-bottom {
+    width: min(100%, 720px);
+    align-self: center;
+  }
+
   .site-shell:not(.booth-capture-page) .preview-card {
-    grid-template-columns: minmax(145px, .8fr) minmax(230px, 1.2fr);
+    grid-template-columns: minmax(205px, .9fr) minmax(300px, 1.4fr);
   }
 }
 
@@ -717,9 +773,13 @@
 }
 
 @media (max-width: 580px) {
+  .site-shell:not(.booth-capture-page):has(> .mx-auto) {
+    padding: 10px 8px;
+  }
+
   .site-shell:not(.booth-capture-page) > .mx-auto {
-    width: calc(100% - 16px);
-    margin: 10px auto;
+    width: 100%;
+    margin: 0;
   }
 
   .site-shell:not(.booth-capture-page) .preview-card {
@@ -759,6 +819,14 @@
   }
 
   .layout-picker-card-title {
+    font-size: 12px;
+  }
+
+  .site-shell:not(.booth-capture-page) .review-photo button {
+    right: 6px;
+    bottom: 6px;
+    min-height: 30px;
+    padding: 5px 9px;
     font-size: 11px;
   }
 
@@ -768,6 +836,12 @@
 
   .site-shell:not(.booth-capture-page) .theme-option .theme-swatch {
     width: 35px;
+  }
+
+  .site-shell:not(.booth-capture-page) .theme-option-selected::after {
+    top: 5px;
+    right: 5px;
+    font-size: 10px;
   }
 
   .restart-confirmation-actions {
