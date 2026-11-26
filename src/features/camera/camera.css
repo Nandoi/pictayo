@@ -11,13 +11,16 @@
 }
 
 .booth-capture-page .booth-page {
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 9px;
   width: 100%;
   min-height: 100dvh;
   height: auto;
   /* Reserve room on the right for the external photo preview rail. */
-  padding: 18px 178px 18px 12px;
+  padding: 18px 124px 18px 12px;
   overflow: visible;
 }
 
@@ -30,7 +33,9 @@
   grid-template-areas: 'title' 'camera' 'controls';
   align-items: stretch;
   gap: 0;
-  width: min(100%, 860px);
+  width: min(100%, 700px, max(260px, calc((100dvh - 180px) * 4 / 3)));
+  flex: none;
+  container-type: inline-size;
   min-width: 0;
   min-height: 0;
   height: auto;
@@ -134,7 +139,7 @@
   outline-offset: 1px;
 }
 
-/* Camera: the viewfinder and captured photo share one crop ratio. */
+/* The viewfinder matches the 4:3 crop used for photos and video. */
 .booth-capture-page .booth-camera-frame {
   position: relative;
   z-index: 1;
@@ -167,7 +172,7 @@
   min-height: 0;
   max-width: none;
   max-height: none;
-  aspect-ratio: 1088 / 658;
+  aspect-ratio: 4 / 3;
   overflow: hidden;
   border: 0;
   border-radius: 0;
@@ -185,6 +190,15 @@
   filter: var(--camera-effect, none);
 }
 
+.booth-capture-page .booth-recording-note {
+  flex: none;
+  margin: 0;
+  color: #62626a;
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: center;
+}
+
 /* A captured thumbnail already confirms success; no separate popup. */
 .booth-capture-page .booth-saved-feedback {
   display: none;
@@ -194,7 +208,7 @@
 .booth-capture-page .countdown-overlay {
   align-items: flex-end;
   justify-content: flex-start;
-  padding: 16px;
+  padding: 12px;
   background: transparent;
   pointer-events: none;
 }
@@ -203,13 +217,13 @@
 .booth-capture-page .countdown-number {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   border: 1px solid rgb(255 255 255 / 22%);
-  border-radius: 10px;
+  border-radius: 7px;
   background: rgb(0 0 0 / 55%);
   color: #fff;
-  font-size: 26px;
+  font-size: 20px;
   font-weight: 600;
   line-height: 1;
   letter-spacing: 0;
@@ -228,12 +242,12 @@
   position: absolute;
   z-index: 2;
   grid-area: auto;
-  top: 40px;
+  top: 30px;
   left: calc(100% + 14px);
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  width: 126px;
+  width: min(94px, max(32px, calc((100cqw / (4 / 3) - 24px) / 4)));
   height: auto;
   min-width: 0;
   min-height: 0;
@@ -253,7 +267,7 @@
   width: 100%;
   height: auto;
   min-height: 0;
-  gap: 10px;
+  gap: 8px;
   margin: 0;
   background: transparent;
 }
@@ -267,7 +281,7 @@
   min-width: 0;
   height: auto;
   min-height: 0;
-  aspect-ratio: 1088 / 658;
+  aspect-ratio: 4 / 3;
   padding: 0;
   overflow: hidden;
   border: 1px solid #e0e0e5;
@@ -297,13 +311,13 @@
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
   object-position: center;
 }
 
 .booth-capture-page .booth-shots-row .shot-thumb-number {
-  color: #92929a;
-  font-size: 10px;
+  color: #64646d;
+  font-size: 11px;
   font-weight: 500;
   letter-spacing: 0;
 }
@@ -595,12 +609,12 @@
 /* Keep the outside rail compact on medium desktop / tablet widths. */
 @media (min-width: 761px) and (max-width: 1020px) {
   .booth-capture-page .booth-page {
-    padding-right: 136px;
+    padding-right: 110px;
   }
 
   .booth-capture-page .booth-gallery {
     left: calc(100% + 10px);
-    width: 100px;
+    width: min(84px, max(32px, calc((100cqw / (4 / 3) - 24px) / 4)));
     padding: 0;
   }
 
@@ -620,16 +634,16 @@
   }
 
   .booth-capture-page .countdown-number {
-    width: 36px;
-    height: 36px;
-    border-radius: 8px;
-    font-size: 22px;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    font-size: 18px;
   }
 
   .booth-capture-page .booth-session {
     grid-template-rows: 30px auto 52px minmax(58px, auto);
     grid-template-areas: 'title' 'camera' 'gallery' 'controls';
-    width: min(100%, 700px);
+    width: min(100%, 700px, max(240px, calc((100dvh - 210px) * 4 / 3)));
     overflow: hidden;
   }
 
@@ -654,19 +668,19 @@
     /* Preserve the existing inline repeat(count, 1fr) columns. */
     display: grid;
     flex-direction: initial;
-    width: min(100%, 315px);
+    width: min(100%, 242px);
     height: 100%;
     gap: 6px;
     background: transparent;
   }
 
   .booth-capture-page .booth-shots-row:has(> .shot-thumb:nth-child(3):last-child) {
-    width: min(100%, 234px);
+    width: min(100%, 180px);
   }
 
   .booth-capture-page .booth-shots-row .shot-thumb {
     height: 100%;
-    aspect-ratio: auto;
+    aspect-ratio: 4 / 3;
     border: 1px solid #e0e0e5;
     border-radius: 4px;
     background: #f5f5f7;
@@ -710,11 +724,11 @@
   }
 
   .booth-capture-page .booth-shots-row {
-    width: min(100%, 292px);
+    width: min(100%, 221px);
   }
 
   .booth-capture-page .booth-shots-row:has(> .shot-thumb:nth-child(3):last-child) {
-    width: min(100%, 217px);
+    width: min(100%, 164px);
   }
 
   .booth-capture-page .booth-controls {
@@ -745,7 +759,7 @@
 
 @media (orientation: landscape) and (max-height: 520px) {
   .booth-capture-page .booth-page {
-    place-items: start center;
+    justify-content: flex-start;
     padding: 8px;
   }
 }

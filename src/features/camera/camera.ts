@@ -1,8 +1,8 @@
 /** Browser camera operations. No React dependencies. */
 
 // Match the aspect ratio of each photo in the final strip.
-export const CAPTURE_WIDTH = 1088
-export const CAPTURE_HEIGHT = 658
+export const CAPTURE_WIDTH = 1040
+export const CAPTURE_HEIGHT = 780
 
 // Preserve detail without storing excessively large photos.
 const MAX_CAPTURE_WIDTH = 1920
@@ -60,8 +60,9 @@ export async function startCamera(): Promise<MediaStream> {
 
         // Ideal values, not strict requirements.
         // Lower-resolution webcams can still connect.
-        width: { ideal: 1920 },
+        width: { ideal: 1440 },
         height: { ideal: 1080 },
+        aspectRatio: { ideal: CAPTURE_WIDTH / CAPTURE_HEIGHT },
       },
     })
   } catch (error) {
@@ -157,15 +158,10 @@ export function capturePhoto(
     MAX_CAPTURE_WIDTH / cropWidth
   )
 
-  const outputWidth = Math.max(
-    1,
-    Math.floor(cropWidth * scale)
-  )
-
-  const outputHeight = Math.max(
-    1,
-    Math.floor(cropHeight * scale)
-  )
+  // Use whole 4:3 units so the saved JPEG always has the exact ratio.
+  const units = Math.max(1, Math.floor(cropWidth * scale / 4))
+  const outputWidth = units * 4
+  const outputHeight = units * 3
 
   const canvas = document.createElement('canvas')
 

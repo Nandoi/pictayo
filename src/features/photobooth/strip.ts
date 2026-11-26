@@ -1,7 +1,8 @@
-
+/** PicTayo strip geometry and export: shared by photo PNG and animated Story. */
+import { CAPTURE_WIDTH, CAPTURE_HEIGHT } from '../camera/camera'
 
 export const STRIP_WIDTH = 1200
-export const STRIP_HEIGHT = 3200
+export const STRIP_HEIGHT = 3640
 export const PHOTO_COUNT = 4
 
 export type PhotoSlots = (string | null)[]
@@ -15,7 +16,7 @@ export type StripTheme = {
   font: string
 }
 
-export type PhotoLayoutId = '4-cut' | '3-cut' | '2x2'
+export type PhotoLayoutId = '4-cut' | '3-cut'
 
 export type PhotoRect = {
   x: number
@@ -35,54 +36,36 @@ export type PhotoLayout = {
   dateY: number
 }
 
-const FOUR_CUT_SLOTS: PhotoRect[] = Array.from(
-  { length: 4 },
-  (_, index) => ({
-    x: 56,
-    y: 72 + index * (658 + 14),
-    width: 1088,
-    height: 658,
-  }),
-)
+// Reference-inspired 4:3 photos, narrow side margins,
+// small gaps, and balanced blank paper margins. No fixed branding.
+const PHOTO_WIDTH = CAPTURE_WIDTH
+const PHOTO_HEIGHT = CAPTURE_HEIGHT
+const SIDE_MARGIN = 80
+const PHOTO_GAP = 60
+const PAPER_MARGIN = 170
 
-const THREE_CUT_SLOTS: PhotoRect[] = FOUR_CUT_SLOTS.slice(0, 3)
+function makeLayout(id: PhotoLayoutId, count: number): PhotoLayout {
+  const height = PAPER_MARGIN * 2 + PHOTO_HEIGHT * count + PHOTO_GAP * (count - 1)
+  return {
+    id,
+    name: id,
+    count,
+    width: STRIP_WIDTH,
+    height,
+    slots: Array.from({ length: count }, (_, index) => ({
+      x: SIDE_MARGIN,
+      y: PAPER_MARGIN + index * (PHOTO_HEIGHT + PHOTO_GAP),
+      width: PHOTO_WIDTH,
+      height: PHOTO_HEIGHT,
+    })),
+    captionY: height - 90,
+    dateY: height - 35,
+  }
+}
 
 export const PHOTO_LAYOUTS: PhotoLayout[] = [
-  {
-    id: '4-cut',
-    name: '4-cut',
-    count: 4,
-    width: STRIP_WIDTH,
-    height: STRIP_HEIGHT,
-    slots: FOUR_CUT_SLOTS,
-    captionY: 2930,
-    dateY: 3080,
-  },
-  {
-    id: '3-cut',
-    name: '3-cut',
-    count: 3,
-    width: STRIP_WIDTH,
-    height: 2400,
-    slots: THREE_CUT_SLOTS,
-    captionY: 2200,
-    dateY: 2320,
-  },
-  {
-    id: '2x2',
-    name: '2×2',
-    count: 4,
-    width: STRIP_WIDTH,
-    height: 1080,
-    slots: [
-      { x: 56, y: 72, width: 537, height: 325 },
-      { x: 607, y: 72, width: 537, height: 325 },
-      { x: 56, y: 411, width: 537, height: 325 },
-      { x: 607, y: 411, width: 537, height: 325 },
-    ],
-    captionY: 880,
-    dateY: 1020,
-  },
+  makeLayout('4-cut', 4),
+  makeLayout('3-cut', 3),
 ]
 
 export const THEMES: StripTheme[] = [
@@ -195,14 +178,11 @@ function loadPhoto(source: string): Promise<HTMLImageElement> {
         reject(new Error('A captured photo is invalid. Please retake it.'))
         return
       }
-
       resolve(image)
     }
 
     image.onerror = () => {
-      reject(
-        new Error('A captured photo could not be loaded. Please retake it.'),
-      )
+      reject(new Error('A captured photo could not be loaded. Please retake it.'))
     }
 
     image.src = source
@@ -212,11 +192,8 @@ function loadPhoto(source: string): Promise<HTMLImageElement> {
 function canvasBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
-      if (blob) {
-        resolve(blob)
-      } else {
-        reject(new Error('Unable to prepare your PNG. Please try again.'))
-      }
+      if (blob) resolve(blob)
+      else reject(new Error('Unable to prepare your PNG. Please try again.'))
     }, 'image/png')
   })
 }
@@ -228,7 +205,7 @@ function drawCaption(
   layout: PhotoLayout,
 ): void {
   const maxWidth = layout.width - 150
-  let fontSize = 68
+  let fontSize = 56
 
   while (fontSize > 34) {
     ctx.font = `bold ${fontSize}px ${theme.font}`
@@ -237,15 +214,10 @@ function drawCaption(
   }
 
   ctx.font = `bold ${fontSize}px ${theme.font}`
-  ctx.fillText(
-    caption,
-    layout.width / 2,
-    layout.captionY,
-    maxWidth,
-  )
+  ctx.fillText(caption, layout.width / 2, layout.captionY, maxWidth)
 }
 
-/** Use the same footer painter for the preview and downloaded PNG. */
+/** Same painter for the live strip preview, PNG and animated strip. */
 export function drawStripFooter(
   ctx: CanvasRenderingContext2D,
   theme: StripTheme,
@@ -264,14 +236,9 @@ export function drawStripFooter(
     if (caption.trim()) {
       drawCaption(ctx, caption.trim(), theme, layout)
     }
-
     if (showDate) {
       ctx.font = '30px Arial, sans-serif'
-      ctx.fillText(
-        dateLabel(createdAt).toUpperCase(),
-        layout.width / 2,
-        layout.dateY,
-      )
+      ctx.fillText(dateLabel(createdAt).toUpperCase(), layout.width / 2, layout.dateY)
     }
   } finally {
     ctx.restore()
@@ -286,13 +253,8 @@ export async function renderStrip(
   createdAt: Date,
   layout: PhotoLayout = PHOTO_LAYOUTS[0],
 ): Promise<Blob> {
-  if (
-    photos.length !== layout.count ||
-    photos.some((photo) => !photo)
-  ) {
-    throw new Error(
-      `Take all ${layout.count} photos before downloading.`,
-    )
+  if (photos.length !== layout.count || photos.some((photo) => !photo)) {
+    throw new Error(`Take all ${layout.count} photos before downloading.`)
   }
 
   const images = await Promise.all(
@@ -307,7 +269,6 @@ export async function renderStrip(
   canvas.height = layout.height
 
   const ctx = canvas.getContext('2d')
-
   if (!ctx) {
     throw new Error('Canvas export is not available in this browser.')
   }
@@ -354,14 +315,11 @@ export async function downloadStrip(
   try {
     anchor.href = url
     anchor.download = downloadFilename()
-
     document.body.appendChild(anchor)
     anchor.click()
-
     requested = true
   } finally {
     anchor.remove()
-
     if (requested) {
       window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
     } else {

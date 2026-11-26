@@ -10,6 +10,12 @@ import {
 import type { CameraEffectId } from '../camera/camera'
 import { useCamera } from '../camera/useCamera'
 import {
+  downloadStoryVideo,
+  renderStoryStrip,
+  StoryCapture,
+} from '../camera/storyCapture'
+import type { StoryClip } from '../camera/storyCapture'
+import {
   drawStripFooter,
   downloadStrip,
   PHOTO_COUNT,
@@ -27,9 +33,9 @@ import type {
 const FLASH_DURATION = 750
 const SAVED_FEEDBACK_DURATION = 1800
 
-type TimerOption = 0 | 3 | 5
+type TimerOption = 0 | 10
 
-const TIMER_OPTIONS: TimerOption[] = [0, 3, 5]
+const TIMER_OPTIONS: TimerOption[] = [0, 10]
 
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => window.setTimeout(resolve, ms))
@@ -115,6 +121,8 @@ type CameraSessionProps = {
   layout: PhotoLayout
   effect: CameraEffectId
   onEffectChange: (effect: CameraEffectId) => void
+  onStoryShot: (index: number, clip: StoryClip) => void
+  onStoryError: (message: string) => void
   retakeSlot: number | null
   onPhoto: (index: number, dataUrl: string) => void
   onDesign: () => void
@@ -127,6 +135,8 @@ function CameraSession({
   layout,
   effect,
   onEffectChange,
+  onStoryShot,
+  onStoryError,
   retakeSlot,
   onPhoto,
   onDesign,
@@ -151,12 +161,13 @@ function CameraSession({
     useState<number | null>(null)
 
   const [timerSeconds, setTimerSeconds] =
-    useState<TimerOption>(3)
+    useState<TimerOption>(10)
   const [effectsOpen, setEffectsOpen] = useState(false)
 
   const runId = useRef(0)
   const feedbackTimer = useRef<number | null>(null)
   const capturing = useRef(false)
+  const storyCapture = useRef<StoryCapture | null>(null)
 
   const completed =
     photos.length === layout.count && photos.every(Boolean)
@@ -171,6 +182,8 @@ function CameraSession({
     if (feedbackTimer.current !== null) {
       window.clearTimeout(feedbackTimer.current)
     }
+    storyCapture.current?.discard()
+    storyCapture.current = null
   }, [])
 
   function clearFeedback() {
@@ -247,7 +260,25 @@ function CameraSession({
     setCurrentShot(index)
     setCaptureError(null)
 
+    let activeStory: StoryCapture | null = null
     try {
+      // Record each shutter moment by default. A recording failure must
+      // never prevent the normal still photo from being captured.
+      try {
+        activeStory = new StoryCapture(video)
+        storyCapture.current = activeStory
+        activeStory.startShot(getCameraEffect(effect).filter)
+      } catch (storyCause) {
+        storyCapture.current?.discard()
+        storyCapture.current = null
+        activeStory = null
+        onStoryError(
+          storyCause instanceof Error
+            ? storyCause.message
+            : 'Could not start Story recording.',
+        )
+      }
+
       for (
         let second = timerSeconds;
         second >= 1;
@@ -274,6 +305,24 @@ function CameraSession({
       setCountdown(null)
       setSelectedRetake(null)
 
+      if (activeStory) {
+        try {
+          const clip = await activeStory.finishShot()
+          storyCapture.current = null
+          if (runId.current !== id) return
+          onStoryShot(index, clip)
+        } catch (storyCause) {
+          activeStory.discard()
+          storyCapture.current = null
+          if (runId.current !== id) return
+          onStoryError(
+            storyCause instanceof Error
+              ? storyCause.message
+              : 'Could not save the captured video.',
+          )
+        }
+      }
+
       if (finishAfter) {
         onDesign()
       } else {
@@ -286,6 +335,10 @@ function CameraSession({
         }, SAVED_FEEDBACK_DURATION)
       }
     } catch (cause) {
+      if (activeStory) {
+        activeStory.discard()
+        storyCapture.current = null
+      }
       if (runId.current === id) {
         setCaptureError(
           cause instanceof Error
@@ -415,7 +468,7 @@ function CameraSession({
                   onClick={() => setTimerSeconds(option)}
                   disabled={busy}
                 >
-                  {option === 0 ? 'Off' : `${option}s`}
+                  {`${option}s`}
                 </button>
               ))}
             </div>
@@ -669,8 +722,58 @@ function LayoutPhotos({
   )
 }
 
+/** Preview the exact per-shot clips in their final strip slots. */
+function MovingStripSlots({
+  clips,
+  layout,
+}: {
+  clips: (StoryClip | null)[]
+  layout: PhotoLayout
+}) {
+  const [sources, setSources] = useState<string[]>([])
+
+  useEffect(() => {
+    if (clips.length !== layout.count || clips.some((clip) => !clip)) {
+      return
+    }
+
+    const urls = clips.map((clip) => URL.createObjectURL(clip!.blob))
+    setSources(urls)
+    return () => urls.forEach((url) => URL.revokeObjectURL(url))
+  }, [clips, layout.count])
+
+  return (
+    <div className="layout-strip-slots" aria-label="Animated strip preview">
+      {layout.slots.map((rect, index) => (
+        <div
+          key={index}
+          className="layout-strip-slot"
+          style={photoRectStyle(layout, rect)}
+        >
+          {sources[index] && (
+            <video
+              key={sources[index]}
+              src={sources[index]}
+              muted
+              autoPlay
+              loop
+              playsInline
+              preload="auto"
+              aria-label={`Moving photo ${index + 1}`}
+            />
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 type StripPreviewProps = {
   photos: PhotoSlots
+  storyClips: (StoryClip | null)[]
+  animated: boolean
+  onRetake: (index: number) => void
+  saving: boolean
   layout: PhotoLayout
   theme: StripTheme
   caption: string
@@ -680,6 +783,10 @@ type StripPreviewProps = {
 
 function StripPreview({
   photos,
+  storyClips,
+  animated,
+  onRetake,
+  saving,
   layout,
   theme,
   caption,
@@ -687,6 +794,7 @@ function StripPreview({
   createdAt,
 }: StripPreviewProps) {
   const footerCanvasRef = useRef<HTMLCanvasElement>(null)
+  const [revealedSlot, setRevealedSlot] = useState<number | null>(null)
 
   useEffect(() => {
     const canvas = footerCanvasRef.current
@@ -717,15 +825,48 @@ function StripPreview({
       style={{
         backgroundColor: theme.background,
         color: theme.ink,
-        aspectRatio:
-          `${layout.width} / ${layout.height}`,
-      }}
+        aspectRatio: `${layout.width} / ${layout.height}`,
+        '--strip-ratio': layout.width / layout.height,
+      } as CSSProperties}
       aria-label={`${layout.name} photo preview`}
     >
-      <LayoutPhotos
-        photos={photos}
-        layout={layout}
-      />
+      {animated ? (
+        <MovingStripSlots clips={storyClips} layout={layout} />
+      ) : (
+        <LayoutPhotos photos={photos} layout={layout} />
+      )}
+
+      {/* Interactive controls are deliberately separate from the export canvas. */}
+      <div className="strip-retake-layer" aria-label="Retake a photo">
+        {layout.slots.map((rect, index) => (
+          <button
+            key={index}
+            type="button"
+            className={`strip-retake-target${revealedSlot === index ? ' strip-retake-revealed' : ''}`}
+            style={photoRectStyle(layout, rect)}
+            aria-label={`Retake photo ${index + 1}`}
+            aria-haspopup="dialog"
+            disabled={saving || !photos[index]}
+            onClick={(event) => {
+              // On touch, reveal the icon first; a second tap confirms intent.
+              const touch = window.matchMedia('(hover: none), (pointer: coarse)').matches
+              if (touch && event.detail !== 0 && revealedSlot !== index) {
+                setRevealedSlot(index)
+                return
+              }
+              setRevealedSlot(null)
+              onRetake(index)
+            }}
+          >
+            <span className="strip-retake-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M20 11a8 8 0 1 0-2.3 5.7" />
+                <path d="M20 4v7h-7" />
+              </svg>
+            </span>
+          </button>
+        ))}
+      </div>
 
       <canvas
         ref={footerCanvasRef}
@@ -735,64 +876,6 @@ function StripPreview({
         aria-hidden="true"
       />
     </div>
-  )
-}
-
-function PhotoReview({
-  photos,
-  onRetake,
-  onReset,
-  saving,
-}: {
-  photos: PhotoSlots
-  onRetake: (slot: number) => void
-  onReset: () => void
-  saving: boolean
-}) {
-  return (
-    <section
-      className="studio-card"
-      aria-label="Photo review"
-    >
-      <div className="review-grid">
-        {photos.map((photo, index) => (
-          <div
-            className="review-photo"
-            key={index}
-          >
-            {photo && (
-              <img
-                src={photo}
-                alt={`Photo ${index + 1}`}
-              />
-            )}
-
-            <span className="review-photo-index">
-              {index + 1}
-            </span>
-
-            <button
-              type="button"
-              onClick={() => onRetake(index)}
-              disabled={saving}
-            >
-              Retake
-            </button>
-          </div>
-        ))}
-      </div>
-
-      <div className="review-bottom">
-        <button
-          type="button"
-          className="button button-outline"
-          onClick={onReset}
-          disabled={saving}
-        >
-          Start over
-        </button>
-      </div>
-    </section>
   )
 }
 
@@ -808,6 +891,12 @@ export function Photobooth() {
     useState<PhotoLayoutId>('4-cut')
   const [cameraEffect, setCameraEffect] =
     useState<CameraEffectId>('original')
+  const [storyClips, setStoryClips] = useState<(StoryClip | null)[]>(
+    () => Array(PHOTO_COUNT).fill(null),
+  )
+  const [storyExporting, setStoryExporting] = useState(false)
+  const [showStoryPreview, setShowStoryPreview] = useState(true)
+  const [storyError, setStoryError] = useState<string | null>(null)
 
   const [retakeSlot, setRetakeSlot] =
     useState<number | null>(null)
@@ -830,18 +919,20 @@ export function Photobooth() {
 
   const downloadLock = useRef(false)
   const [restartOpen, setRestartOpen] = useState(false)
+  const [pendingRetake, setPendingRetake] = useState<number | null>(null)
+  const confirmationOpen = restartOpen || pendingRetake !== null
   const restartDialogRef = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
     const dialog = restartDialogRef.current
     if (!dialog) return
 
-    if (restartOpen && !dialog.open) {
+    if (confirmationOpen && !dialog.open) {
       dialog.showModal()
-    } else if (!restartOpen && dialog.open) {
+    } else if (!confirmationOpen && dialog.open) {
       dialog.close()
     }
-  }, [restartOpen])
+  }, [confirmationOpen])
 
   const theme =
     THEMES.find((item) => item.id === themeId)
@@ -855,7 +946,9 @@ export function Photobooth() {
     photos.length === layout.count
     && photos.every(Boolean)
 
-  const saving = downloadStatus === 'preparing'
+  const saving = downloadStatus === 'preparing' || storyExporting
+  const storyComplete =
+    storyClips.length === layout.count && storyClips.every(Boolean)
 
   function clearDownloadFeedback() {
     setDownloadStatus('idle')
@@ -872,6 +965,9 @@ export function Photobooth() {
     if (!chosen) return
 
     setLayoutId(chosen.id)
+    setShowStoryPreview(true)
+    setStoryClips(Array(chosen.count).fill(null))
+    setStoryError(null)
     setPhotos(Array(chosen.count).fill(null))
     setRetakeSlot(null)
     setCreatedAt(new Date())
@@ -885,9 +981,17 @@ export function Photobooth() {
         slot === index ? image : photo
       )
     )
+    // Never export an earlier video with a newly retaken still photo.
+    // The completed recording for this shot is assigned a moment later.
+    setStoryClips((previous) =>
+      previous.map((clip, slot) => (slot === index ? null : clip)),
+    )
   }
 
   function resetSession() {
+    setShowStoryPreview(true)
+    setStoryClips(Array(PHOTO_COUNT).fill(null))
+    setStoryError(null)
     setLayoutId('4-cut')
     setCameraEffect('original')
     setPhotos(Array(PHOTO_COUNT).fill(null))
@@ -920,8 +1024,22 @@ export function Photobooth() {
     setStage('design')
   }
 
-  function retake(index: number) {
+  function requestRetake(index: number) {
+    if (saving || confirmationOpen || !photos[index]) return
+    setPendingRetake(index)
+  }
+
+  function dismissConfirmation() {
+    setRestartOpen(false)
+    setPendingRetake(null)
+  }
+
+  function confirmRetake() {
+    if (pendingRetake === null || saving) return
+    const index = pendingRetake
+    dismissConfirmation()
     clearDownloadFeedback()
+    // Preserve the previous photo and clip until a new still is captured.
     setRetakeSlot(index)
     setStage('camera')
   }
@@ -931,11 +1049,32 @@ export function Photobooth() {
     setStage('design')
   }
 
+  async function saveAnimatedStrip() {
+    if (!complete || !storyComplete || saving || confirmationOpen) return
+
+    setStoryExporting(true)
+    setStoryError(null)
+    try {
+      const video = await renderStoryStrip(
+        storyClips, layout, theme, caption, showDate, createdAt,
+      )
+      downloadStoryVideo(video)
+    } catch (cause) {
+      setStoryError(
+        cause instanceof Error
+          ? cause.message
+          : 'Could not prepare the animated photo strip.',
+      )
+    } finally {
+      setStoryExporting(false)
+    }
+  }
+
   async function save() {
     if (
       !complete ||
       downloadLock.current ||
-      restartOpen
+      confirmationOpen
     ) return
 
     downloadLock.current = true
@@ -983,6 +1122,15 @@ export function Photobooth() {
             retakeSlot={retakeSlot}
             effect={cameraEffect}
             onEffectChange={setCameraEffect}
+            onStoryShot={(index, clip) => {
+              setStoryClips((previous) =>
+                previous.map((oldClip, slot) =>
+                  slot === index ? clip : oldClip,
+                ),
+              )
+              setStoryError(null)
+            }}
+            onStoryError={(message) => setStoryError(message)}
             onPhoto={savePhoto}
             onDesign={designStrip}
             onCancelRetake={cancelReviewRetake}
@@ -990,177 +1138,218 @@ export function Photobooth() {
           />
         </div>
       ) : (
-        <div className="mx-auto w-full max-w-6xl px-4 py-6 md:py-10">
-          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-            <PhotoReview
-              photos={photos}
-              onRetake={retake}
-              onReset={requestReset}
-              saving={saving}
-            />
-
-            <aside
-              className="preview-card"
-              aria-label="Photo strip customization"
-            >
-              <div className="preview-stage">
-                <StripPreview
-                  photos={photos}
-                  layout={layout}
-                  theme={theme}
-                  caption={caption}
-                  showDate={showDate}
-                  createdAt={createdAt}
-                />
-              </div>
-
-              <div className="customizer">
-                <span className="field-label">
-                  Background
-                </span>
-
-                <div className="theme-options">
-                  {THEMES.map((option) => (
-                    <button
-                      key={option.id}
-                      type="button"
-                      className={`theme-option ${
-                        themeId === option.id
-                          ? 'theme-option-selected'
-                          : ''
-                      }`}
-                      onClick={() => {
-                        setThemeId(option.id)
-                        clearDownloadFeedback()
-                      }}
-                      disabled={saving}
-                      aria-pressed={themeId === option.id}
-                      title={option.detail}
-                    >
-                      <div
-                        className="theme-swatch"
-                        style={{
-                          backgroundColor:
-                            option.background,
-                          aspectRatio:
-                            `${layout.width} / ${layout.height}`,
-                        }}
-                        aria-hidden="true"
-                      >
-                        <LayoutPhotos
-                          photos={photos}
-                          layout={layout}
-                          mini
-                        />
-                      </div>
-
-                      <span className="theme-name">
-                        {option.name}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-
-                <label
-                  className="field-label"
-                  htmlFor="strip-caption"
-                >
-                  Caption
-                </label>
-
-                <input
-                  id="strip-caption"
-                  className="caption-input"
-                  value={caption}
-                  onChange={(event) => {
-                    setCaption(event.target.value)
-                    clearDownloadFeedback()
-                  }}
+        <div className="strip-workspace">
+          <button
+            type="button"
+            className="strip-window-close"
+            onClick={requestReset}
+            disabled={saving}
+            aria-label="Start over"
+            title="Start over"
+          />
+          <aside
+            className="preview-card"
+            aria-label="Photo strip customization"
+          >
+            <div className="preview-stage">
+              <StripPreview
+                photos={photos}
+                storyClips={storyClips}
+                animated={storyComplete && showStoryPreview}
+                onRetake={requestRetake}
+                saving={saving}
+                layout={layout}
+                theme={theme}
+                caption={caption}
+                showDate={showDate}
+                createdAt={createdAt}
+              />
+              {storyComplete && (
+                <button
+                  type="button"
+                  className="booth-story-preview-toggle"
+                  onClick={() => setShowStoryPreview((current) => !current)}
+                  aria-pressed={showStoryPreview}
                   disabled={saving}
-                  maxLength={38}
-                  placeholder="Optional"
-                />
+                >
+                  {showStoryPreview ? 'Show still strip' : 'Preview moving strip'}
+                </button>
+              )}
+            </div>
 
-                <label className="date-toggle">
-                  <input
-                    type="checkbox"
-                    checked={showDate}
-                    onChange={(event) => {
-                      setShowDate(event.target.checked)
+            <div className="customizer">
+              <span className="field-label">
+                Background
+              </span>
+
+              <div className="theme-options">
+                {THEMES.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    className={`theme-option ${
+                      themeId === option.id
+                        ? 'theme-option-selected'
+                        : ''
+                    }`}
+                    onClick={() => {
+                      setThemeId(option.id)
                       clearDownloadFeedback()
                     }}
                     disabled={saving}
-                  />
+                    aria-pressed={themeId === option.id}
+                    title={option.detail}
+                  >
+                    <div
+                      className="theme-swatch"
+                      style={{
+                        backgroundColor:
+                          option.background,
+                        aspectRatio: `${layout.width} / ${layout.height}`,
+                        '--strip-ratio': layout.width / layout.height,
+                      } as CSSProperties}
+                      aria-hidden="true"
+                    >
+                      <LayoutPhotos
+                        photos={photos}
+                        layout={layout}
+                        mini
+                      />
+                    </div>
 
-                  <span>Date</span>
-                </label>
+                    <span className="theme-name">
+                      {option.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
 
+              <label
+                className="field-label"
+                htmlFor="strip-caption"
+              >
+                Caption
+              </label>
+
+              <input
+                id="strip-caption"
+                className="caption-input"
+                value={caption}
+                onChange={(event) => {
+                  setCaption(event.target.value)
+                  clearDownloadFeedback()
+                }}
+                disabled={saving}
+                maxLength={38}
+                placeholder="Optional"
+              />
+
+              <label className="date-toggle">
+                <input
+                  type="checkbox"
+                  checked={showDate}
+                  onChange={(event) => {
+                    setShowDate(event.target.checked)
+                    clearDownloadFeedback()
+                  }}
+                  disabled={saving}
+                />
+
+                <span>Date</span>
+              </label>
+
+              <button
+                type="button"
+                className="button button-download"
+                onClick={() => void save()}
+                disabled={!complete || saving}
+                aria-busy={saving}
+              >
+                <span className="download-button-content">
+                  {saving && (
+                    <span
+                      className="download-spinner"
+                      aria-hidden="true"
+                    />
+                  )}
+
+                  {downloadStatus === 'preparing'
+                    ? 'Preparing PNG…'
+                    : downloadStatus === 'requested'
+                      ? 'Download again'
+                      : downloadStatus === 'error'
+                        ? 'Try download again'
+                        : 'Download PNG'}
+                </span>
+              </button>
+
+              {storyComplete && (
                 <button
                   type="button"
-                  className="button button-download"
-                  onClick={() => void save()}
-                  disabled={!complete || saving}
-                  aria-busy={saving}
+                  className="button booth-story-download"
+                  onClick={() => void saveAnimatedStrip()}
+                  disabled={saving}
+                  aria-busy={storyExporting}
                 >
-                  <span className="download-button-content">
-                    {saving && (
-                      <span
-                        className="download-spinner"
-                        aria-hidden="true"
-                      />
-                    )}
-
-                    {downloadStatus === 'preparing'
-                      ? 'Preparing PNG…'
-                      : downloadStatus === 'requested'
-                        ? 'Download again'
-                        : downloadStatus === 'error'
-                          ? 'Try download again'
-                          : 'Download PNG'}
-                  </span>
+                  {storyExporting
+                    ? 'Creating animated strip…'
+                    : 'Download Story Video'}
                 </button>
+              )}
 
-                {downloadStatus === 'preparing' && (
-                  <p
-                    className="download-feedback"
-                    role="status"
-                    aria-live="polite"
-                  >
-                    Creating your high-quality photo strip…
-                  </p>
-                )}
+              {storyComplete && (
+                <p className="booth-story-note">
+                  All photo slots move together in the original strip shape.
+                  Video format depends on browser support.
+                </p>
+              )}
 
-                {downloadStatus === 'requested' && (
-                  <p
-                    className="download-feedback download-feedback-requested"
-                    role="status"
-                    aria-live="polite"
-                  >
-                    <span aria-hidden="true">
-                      ✓{' '}
-                    </span>
-                    Download requested. Check your browser's Downloads.
-                  </p>
-                )}
+              {(storyError || (complete && !storyComplete)) && (
+                <p className="download-feedback" role="status">
+                  Story video unavailable: {storyError || 'Retake any photo whose recording failed.'}
+                </p>
+              )}
 
-                {downloadStatus === 'error' && (
-                  <div
-                    className="download-feedback download-feedback-error"
-                    role="alert"
-                  >
-                    <strong>
-                      Couldn't prepare your PNG.
-                    </strong>
-                    <span>{saveError}</span>
-                    <span>
-                      Your photos are still here.
-                      Select Try download again.
-                    </span>
-                  </div>
-                )}
-              </div>
-            </aside>
-          </div>
+              {downloadStatus === 'preparing' && (
+                <p
+                  className="download-feedback"
+                  role="status"
+                  aria-live="polite"
+                >
+                  Creating your high-quality photo strip…
+                </p>
+              )}
+
+              {downloadStatus === 'requested' && (
+                <p
+                  className="download-feedback download-feedback-requested"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <span aria-hidden="true">
+                    ✓{' '}
+                  </span>
+                  Download requested. Check your browser's Downloads.
+                </p>
+              )}
+
+              {downloadStatus === 'error' && (
+                <div
+                  className="download-feedback download-feedback-error"
+                  role="alert"
+                >
+                  <strong>
+                    Couldn't prepare your PNG.
+                  </strong>
+                  <span>{saveError}</span>
+                  <span>
+                    Your photos are still here.
+                    Select Try download again.
+                  </span>
+                </div>
+              )}
+            </div>
+          </aside>
         </div>
       )}
 
@@ -1170,17 +1359,18 @@ export function Photobooth() {
         role="alertdialog"
         aria-labelledby="restart-confirmation-title"
         aria-describedby="restart-confirmation-description"
-        onCancel={() => setRestartOpen(false)}
-        onClose={() => setRestartOpen(false)}
+        onCancel={dismissConfirmation}
+        onClose={dismissConfirmation}
       >
         <div className="restart-confirmation-content">
           <h2 id="restart-confirmation-title">
-            Start over?
+            {pendingRetake === null ? 'Start over?' : `Retake photo ${pendingRetake + 1}?`}
           </h2>
 
           <p id="restart-confirmation-description">
-            This will erase your captured photos and reset your strip settings.
-            You won't be able to recover the photos afterward.
+            {pendingRetake === null
+              ? "This will erase your photos and videos and reset your strip settings. You won't be able to recover them afterward."
+              : 'Return to the camera to replace this photo and its video. Your other photos will stay the same.'}
           </p>
 
           <div className="restart-confirmation-actions">
@@ -1188,17 +1378,17 @@ export function Photobooth() {
               type="button"
               className="button button-outline restart-confirmation-cancel"
               autoFocus
-              onClick={() => setRestartOpen(false)}
+              onClick={dismissConfirmation}
             >
-              Keep my photos
+              {pendingRetake === null ? 'Keep my photos' : 'Cancel'}
             </button>
 
             <button
               type="button"
               className="button restart-confirmation-delete"
-              onClick={confirmReset}
+              onClick={pendingRetake === null ? confirmReset : confirmRetake}
             >
-              Delete &amp; start over
+              {pendingRetake === null ? 'Delete & start over' : 'Retake photo'}
             </button>
           </div>
         </div>
